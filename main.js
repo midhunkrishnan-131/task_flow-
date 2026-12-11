@@ -1,6 +1,7 @@
-const { app, BrowserWindow, ipcMain, Notification, Tray, Menu, globalShortcut, nativeImage, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, Notification, Tray, Menu, globalShortcut, nativeImage, screen, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -11,6 +12,14 @@ if (!gotLock) {
 let mainWindow = null;
 let tray = null;
 let isQuitting = false;
+
+const indexHtmlPath = path.join(__dirname, 'src', 'index.html');
+const expectedAppUrl = pathToFileURL(indexHtmlPath).href;
+
+function isTrustedSender(event) {
+  const frameUrl = event && event.senderFrame ? event.senderFrame.url : '';
+  return frameUrl === expectedAppUrl;
+}
 
 const dataFilePath = () => path.join(app.getPath('userData'), 'taskflow-data.json');
 const boundsFilePath = () => path.join(app.getPath('userData'), 'window-state.json');
@@ -61,11 +70,17 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      sandbox: true
     }
   });
 
-  mainWindow.loadFile(path.join(__dirname, 'src', 'index.html'));
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url !== expectedAppUrl) event.preventDefault();
+  });
+
+  mainWindow.loadFile(indexHtmlPath);
 
   mainWindow.on('resize', () => saveBounds(mainWindow));
   mainWindow.on('move', () => saveBounds(mainWindow));
@@ -126,7 +141,8 @@ function createTray() {
 }
 
 // IPC Handlers
-ipcMain.handle('load-state', async () => {
+ipcMain.handle('load-state', async (event) => {
+  if (!isTrustedSender(event)) return null;
   try {
     if (fs.existsSync(dataFilePath())) {
       return JSON.parse(fs.readFileSync(dataFilePath(), 'utf-8'));
@@ -135,18 +151,25 @@ ipcMain.handle('load-state', async () => {
   return null;
 });
 
-ipcMain.handle('save-state', async (_event, state) => {
+ipcMain.handle('save-state', async (event, state) => {
+  if (!isTrustedSender(event)) return false;
+  if (!state || typeof state !== 'object' || Array.isArray(state)) return false;
   try {
-    fs.writeFileSync(dataFilePath(), JSON.stringify(state, null, 2), 'utf-8');
+    const serialized = JSON.stringify(state, null, 2);
+    if (serialized.length > 10 * 1024 * 1024) return false;
+    fs.writeFileSync(dataFilePath(), serialized, 'utf-8');
     return true;
   } catch (e) {
     return false;
   }
 });
 
-ipcMain.on('notify', (_event, { title, body }) => {
+ipcMain.on('notify', (event, payload) => {
+  if (!isTrustedSender(event)) return;
   if (Notification.isSupported()) {
-    new Notification({ title: title || 'Taskflow', body: body || '' }).show();
+    const title = payload && typeof payload.title === 'string' ? payload.title.slice(0, 120) : 'Taskflow';
+    const body = payload && typeof payload.body === 'string' ? payload.body.slice(0, 500) : '';
+    new Notification({ title: title || 'Taskflow', body }).show();
   }
 });
 
@@ -160,6 +183,9 @@ app.on('second-instance', () => {
 
 app.whenReady().then(() => {
   app.setAppUserModelId('com.taskflow.desktop');
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false);
+  });
   createWindow();
   createTray();
 

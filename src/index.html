@@ -1,8 +1,9 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en" class="h-full dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self';">
   <title>Taskflow — Advanced To-Do & Focus Workspace</title>
   <script src="vendor/tailwind.3.4.17.js"></script>
   <script src="vendor/lucide.min.js"></script>
@@ -1062,7 +1063,12 @@
           .replace(/&/g, '&amp;')
           .replace(/</g, '&lt;')
           .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;');
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function safeHexColor(color, fallback = '#8B5CF6') {
+        return /^#[0-9a-fA-F]{6}$/.test(String(color || '')) ? color : fallback;
       }
 
       function parseNoteBulletLines(notes) {
@@ -1182,17 +1188,18 @@
 
         const projNav = document.getElementById('project-nav');
         projNav.innerHTML = state.projects.map((p) => {
-          const vid = 'proj:' + p.id;
-          const active = state.activeView === vid;
+          const safeId = escapeHtml(p.id);
+          const vid = 'proj:' + safeId;
+          const active = state.activeView === ('proj:' + p.id);
           const count = state.tasks.filter(t => t.projectId === p.id && t.status !== 'done').length;
           return `<button type="button" data-view="${vid}" class="nav-btn flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${active ? 'tf-nav-active' : 'tf-nav-idle'}">
-            <span class="flex items-center gap-2 truncate"><span class="h-2.5 w-2.5 rounded-full shrink-0" style="background:${p.color}"></span><span class="truncate">${escapeHtml(p.name)}</span></span>
+            <span class="flex items-center gap-2 truncate"><span class="h-2.5 w-2.5 rounded-full shrink-0" style="background:${safeHexColor(p.color)}"></span><span class="truncate">${escapeHtml(p.name)}</span></span>
             <span class="tabular-nums text-[11px] text-tf-faint">${count}</span>
           </button>`;
         }).join('');
 
         // Update project dropdowns
-        const projOpts = state.projects.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
+        const projOpts = state.projects.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
         const quickProj = document.getElementById('quick-project');
         const editProj = document.getElementById('edit-project');
         const prevQuick = quickProj.value;
@@ -1269,6 +1276,7 @@
 
       function renderTaskCard(task, isBoard = false) {
         const proj = getProject(task.projectId);
+        const safeTaskId = escapeHtml(task.id);
         const done = task.status === 'done';
         const over = isOverdue(task);
         const subTotal = (task.subtasks || []).length;
@@ -1277,18 +1285,18 @@
         const subtasksHtml = subTotal > 0
           ? `<ul class="mt-1.5 space-y-1">${(task.subtasks || []).map(s => `
               <li>
-                <button type="button" data-action="toggle-sub" data-id="${task.id}" data-sub-id="${s.id}" class="flex w-full items-start gap-1.5 rounded-md px-0.5 py-0.5 text-left text-[11px] text-tf-muted hover:bg-tf-hover">
+                <button type="button" data-action="toggle-sub" data-id="${safeTaskId}" data-sub-id="${escapeHtml(s.id)}" class="flex w-full items-start gap-1.5 rounded-md px-0.5 py-0.5 text-left text-[11px] text-tf-muted hover:bg-tf-hover">
                   <i data-lucide="${s.done ? 'check-square' : 'square'}" class="mt-0.5 h-3.5 w-3.5 shrink-0 ${s.done ? 'text-tf-success' : ''}"></i>
                   <span class="break-words ${s.done ? 'line-through text-tf-faint' : ''}">${escapeHtml(s.title)}</span>
                 </button>
               </li>`).join('')}</ul>`
           : '';
 
-        return `<article draggable="${isBoard ? 'true' : 'false'}" data-id="${task.id}" class="task-card group flex items-start gap-3 rounded-xl border border-tf-border bg-tf-surface p-3 transition hover:shadow-tf-sm ${done ? 'opacity-65' : ''}">
-          <button type="button" data-action="toggle" data-id="${task.id}" aria-label="Toggle task completion" class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${done ? 'border-tf-success bg-tf-success text-white' : 'border-tf-border hover:border-tf-accent'}">
+        return `<article draggable="${isBoard ? 'true' : 'false'}" data-id="${safeTaskId}" class="task-card group flex items-start gap-3 rounded-xl border border-tf-border bg-tf-surface p-3 transition hover:shadow-tf-sm ${done ? 'opacity-65' : ''}">
+          <button type="button" data-action="toggle" data-id="${safeTaskId}" aria-label="Toggle task completion" class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${done ? 'border-tf-success bg-tf-success text-white' : 'border-tf-border hover:border-tf-accent'}">
             ${done ? '<i data-lucide="check" class="h-3 w-3"></i>' : ''}
           </button>
-          <div class="flex-1 min-w-0 cursor-pointer" data-action="edit" data-id="${task.id}">
+          <div class="flex-1 min-w-0 cursor-pointer" data-action="edit" data-id="${safeTaskId}">
             <div class="flex items-start justify-between gap-2">
               <h3 class="text-sm font-medium leading-snug ${done ? 'line-through text-tf-faint' : ''}">${escapeHtml(task.title)}</h3>
               ${priorityBadge(task.priority)}
@@ -1296,17 +1304,17 @@
             ${task.notes ? renderNotesHtml(task.notes) : ''}
             ${subtasksHtml}
             <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-tf-muted">
-              <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full" style="background:${proj.color}"></span>${escapeHtml(proj.name)}</span>
-              ${task.dueDate ? `<span class="inline-flex items-center gap-1 ${over ? 'font-semibold text-tf-error' : ''}"><i data-lucide="calendar" class="h-3 w-3"></i>${task.dueDate === todayStr() ? 'Today' : task.dueDate}${over ? ' (Overdue)' : ''}</span>` : ''}
+              <span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full" style="background:${safeHexColor(proj.color)}"></span>${escapeHtml(proj.name)}</span>
+              ${task.dueDate ? `<span class="inline-flex items-center gap-1 ${over ? 'font-semibold text-tf-error' : ''}"><i data-lucide="calendar" class="h-3 w-3"></i>${escapeHtml(task.dueDate === todayStr() ? 'Today' : task.dueDate)}${over ? ' (Overdue)' : ''}</span>` : ''}
               ${subTotal > 0 ? `<span class="inline-flex items-center gap-1 tabular-nums"><i data-lucide="list-checks" class="h-3 w-3"></i>${subDone}/${subTotal}</span>` : ''}
               ${tagsHtml}
             </div>
           </div>
           <div class="flex items-center gap-1 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition">
-            <button type="button" data-action="focus" data-id="${task.id}" class="rounded-lg p-1.5 text-tf-faint hover:bg-tf-accent-soft hover:text-tf-accent" title="Start focus timer">
+            <button type="button" data-action="focus" data-id="${safeTaskId}" class="rounded-lg p-1.5 text-tf-faint hover:bg-tf-accent-soft hover:text-tf-accent" title="Start focus timer">
               <i data-lucide="timer" class="h-3.5 w-3.5"></i>
             </button>
-            <button type="button" data-action="edit" data-id="${task.id}" class="rounded-lg p-1.5 text-tf-faint hover:bg-tf-hover hover:text-tf-text" title="Edit task">
+            <button type="button" data-action="edit" data-id="${safeTaskId}" class="rounded-lg p-1.5 text-tf-faint hover:bg-tf-hover hover:text-tf-text" title="Edit task">
               <i data-lucide="pencil" class="h-3.5 w-3.5"></i>
             </button>
           </div>
@@ -1863,19 +1871,47 @@
         showToast('Exported JSON backup');
       });
 
+      function stripUnsafeKeys(val) {
+        if (Array.isArray(val)) return val.map(stripUnsafeKeys);
+        if (val && typeof val === 'object') {
+          const clean = {};
+          Object.keys(val).forEach((k) => {
+            if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
+            clean[k] = stripUnsafeKeys(val[k]);
+          });
+          return clean;
+        }
+        return val;
+      }
+
       document.getElementById('input-import').addEventListener('change', (e) => {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
+        if (file.size > 5 * 1024 * 1024) {
+          showToast('Backup file too large (max 5 MB)');
+          e.target.value = '';
+          return;
+        }
         const reader = new FileReader();
         reader.onload = () => {
           try {
-            const data = JSON.parse(reader.result);
-            if (Array.isArray(data.tasks) && Array.isArray(data.projects)) {
-              state.projects = data.projects;
-              state.tasks = data.tasks;
+            const parsed = JSON.parse(reader.result);
+            const data = stripUnsafeKeys(parsed);
+            if (data && Array.isArray(data.tasks) && Array.isArray(data.projects)) {
+              state.projects = data.projects
+                .filter(p => p && typeof p === 'object' && typeof p.id === 'string' && typeof p.name === 'string')
+                .map(p => ({ id: p.id.slice(0, 80), name: p.name.slice(0, 120), color: safeHexColor(p.color) }));
+              state.tasks = data.tasks
+                .filter(t => t && typeof t === 'object' && typeof t.id === 'string' && typeof t.title === 'string')
+                .map(t => ({
+                  ...t,
+                  id: t.id.slice(0, 80),
+                  title: t.title.slice(0, 500),
+                  dueDate: typeof t.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.dueDate) ? t.dueDate : ''
+                }));
               if (Array.isArray(data.expenses)) state.expenses = data.expenses;
               if (typeof data.currency === 'string' && CURRENCIES.includes(data.currency)) state.currency = data.currency;
-              if (typeof data.monthlyBudget === 'number') state.monthlyBudget = data.monthlyBudget;
+              if (typeof data.monthlyBudget === 'number' && Number.isFinite(data.monthlyBudget) && data.monthlyBudget >= 0) state.monthlyBudget = data.monthlyBudget;
               if (Array.isArray(data.budgets)) state.budgets = data.budgets;
               if (Array.isArray(data.recurring)) state.recurring = data.recurring;
               if (data.expenseUi && typeof data.expenseUi === 'object') state.expenseUi = data.expenseUi;
